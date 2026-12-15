@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind Pocket</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  background: #f5f3ef;
+  font-family: -apple-system, sans-serif;
+  color: #333;
+  padding: 20px;
+  max-width: 600px;
+  margin: auto;
+}
+h1 { font-size: 32px; }
+textarea, input, select {
+  width: 100%;
+  padding: 14px;
+  border: 1px solid #ddd;
+  border-radius: 14px;
+  font-size: 16px;
+  margin-bottom: 10px;
+  background: white;
+}
+textarea { height: 130px; }
+button {
+  border: none;
+  border-radius: 12px;
+  padding: 14px;
+  background: #788b78;
+  color: white;
+  font-size: 16px;
+  margin: 4px 0;
+}
+.save { width: 100%; }
+.note {
+  background: white;
+  padding: 18px;
+  border-radius: 16px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+small { color: #888; }
+.note img { width: 100%; border-radius: 10px; }
+.note audio { width: 100%; }
+</style>
+</head>
+<body>
+
+<h1>Mind Pocket 🌿</h1>
+<p>스쳐 가는 모든 생각을 담아두세요.</p>
+
+<select id="category">
+<option>💭 생각</option>
+<option>💡 아이디어</option>
+<option>📝 할 일</option>
+<option>🎵 음악</option>
+</select>
+
+<textarea id="memo" placeholder="지금 무슨 생각을 하고 있나요?"></textarea>
+
+<button onclick="document.getElementById('photo').click()">📷 사진</button>
+<button id="record" onclick="recordVoice()">🎙️ 녹음</button>
+
+<input type="file" id="photo" accept="image/*" hidden>
+
+<p id="status"></p>
+
+<button class="save" onclick="saveNote()">저장하기</button>
+
+<h2>나의 생각 보관함</h2>
+<input id="search" placeholder="🔍 검색" oninput="render()">
+<div id="notes"></div>
+
+<button onclick="backup()">백업하기</button>
+
+<script>
+let notes = JSON.parse(localStorage.getItem('mindPocket') || '[]');
+let photoData = '';
+let audioData = '';
+let recorder;
+let chunks = [];
+
+document.getElementById('photo').onchange = function() {
+  if (!this.files[0]) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    photoData = reader.result;
+    document.getElementById('status').textContent = '사진 첨부 완료';
+  };
+  reader.readAsDataURL(this.files[0]);
+};
+
+async function recordVoice() {
+  if (recorder && recorder.state === 'recording') {
+    recorder.stop();
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    recorder = new MediaRecorder(stream);
+    chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, {type: recorder.mimeType});
+      const reader = new FileReader();
+      reader.onload = () => {
+        audioData = reader.result;
+        document.getElementById('status').textContent = '녹음 완료';
+      };
+      reader.readAsDataURL(blob);
+      stream.getTracks().forEach(t => t.stop());
+      document.getElementById('record').textContent = '🎙️ 녹음';
+    };
+    recorder.start();
+    document.getElementById('record').textContent = '⏹ 녹음 종료';
+  } catch(e) {
+    alert('마이크 접근을 허용해 주세요.');
+  }
+}
+
+function saveNote() {
+  const memo = document.getElementById('memo');
+  if (!memo.value.trim() && !photoData && !audioData) return;
+
+  const note = {
+    id: Date.now(),
+    category: document.getElementById('category').value,
+    text: memo.value,
+    date: new Date().toLocaleString(),
+    photo: photoData,
+    audio: audioData
+  };
+
+  const updated = [note, ...notes];
+  try {
+    localStorage.setItem('mindPocket', JSON.stringify(updated));
+  } catch(e) {
+    alert('저장 공간이 부족합니다. 백업 후 공간을 확보해 주세요.');
+    return;
+  }
+
+  notes = updated;
+  memo.value = '';
+  photoData = '';
+  audioData = '';
+  document.getElementById('photo').value = '';
+  document.getElementById('status').textContent = '';
+  render();
+}
+
+function render() {
+  const area = document.getElementById('notes');
+  const query = document.getElementById('search').value.toLowerCase();
+  area.replaceChildren();
+
+  notes.filter(n =>
+    (n.text + n.category).toLowerCase().includes(query)
+  ).forEach(n => {
+    const card = document.createElement('div');
+    card.className = 'note';
+
+    const title = document.createElement('strong');
+    title.textContent = n.category;
+    card.append(title);
+
+    const p = document.createElement('p');
+    p.textContent = n.text;
+    p.style.whiteSpace = 'pre-wrap';
+    card.append(p);
+
+    if (n.photo) {
+      const img = document.createElement('img');
+      img.src = n.photo;
+      card.append(img);
+    }
+
+    if (n.audio) {
+      const audio = document.createElement('audio');
+      audio.src = n.audio;
+      audio.controls = true;
+      card.append(audio);
+    }
+
+    const date = document.createElement('small');
+    date.textContent = n.date;
+    card.append(date);
+
+    const del = document.createElement('button');
+    del.textContent = '삭제';
+    del.style.marginLeft = '10px';
+    del.onclick = () => {
+      if (!confirm('삭제할까요?')) return;
+      notes = notes.filter(x => x.id !== n.id);
+      localStorage.setItem('mindPocket', JSON.stringify(notes));
+      render();
+    };
+    card.append(del);
+    area.append(card);
+  });
+}
+
+function backup() {
+  const blob = new Blob([JSON.stringify(notes)], {
+    type: 'application/json'
+  });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mind-pocket-backup.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+render();
+</script>
+</body>
+</html>
